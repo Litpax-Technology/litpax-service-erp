@@ -49,7 +49,7 @@ async function apiPost(params) {
 // Saves carry a request ID: a retry of the SAME save (timeout, slow network, double tap) reuses it,
 // so the server returns the first result instead of saving twice.
 const READ_ACTIONS = { login: 1, logout: 1, ping: 1, getSite: 1, getTickets: 1, getTicket: 1, getMasters: 1, getTracker: 1, getItems: 1, getReportData: 1,
-  getSettings: 1, lookupPhone: 1, getModels: 1, findRecord: 1, getCustomer: 1, listRecords: 1, getTechJobs: 1, getTracking: 1, touch: 1, getSecurity: 1, getTasks: 1, getFms: 1 };
+  getSettings: 1, lookupPhone: 1, getModels: 1, findRecord: 1, getCustomer: 1, listRecords: 1, getTechJobs: 1, getTracking: 1, touch: 1, getSecurity: 1, getTasks: 1, getFms: 1, getAlerts: 1 };
 const PENDING_REQ = {};
 const newReqId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -841,11 +841,12 @@ const SCREENS = {
   masters:   { id: 'scrMasters',  icon: '⚙️', label: 'Masters',      title: 'Masters',      sub: 'Dropdown lists — names and battery / charger types', open: openMasters },
   tracker:   { id: 'scrTracker',  icon: '🛰️', label: 'Ticket Tracker', title: 'Ticket Tracker', sub: 'Where every ticket and battery is right now — with SLA', open: openTracker },
   delays:    { id: 'scrDelays',   icon: '⏰', label: 'Delays', title: 'Delays', sub: 'Every step with planned time, actual time and delay', open: openDelays },
+  alerts:    { id: 'scrAlerts',   icon: '⚠️', label: 'Alerts', title: 'Alerts', sub: 'Something looks wrong — data errors, stuck work and system health', open: openAlerts },
   settings:  { id: 'scrSettings', icon: '🛠️', label: 'Settings',     title: 'Settings',     sub: 'SLA targets, lists, WhatsApp messages and screens per role', open: openSettings },
   reports:   { id: 'scrReports',  icon: '📊', label: 'Reports',      title: 'Reports',      sub: 'Filter any data and download exactly what you see as CSV', open: openReports },
   records:   { id: 'scrRecords',  icon: '🗂️', label: 'Records',      title: 'Records',      sub: 'Every customer, call, pickup, repair job, item and dispatch — click any row to open it', open: () => openRecords() }
 };
-const NAV_ICO = { reports: 'chart', newTicket: 'plus', tickets: 'ticket', board: 'wrench', dispatch: 'truck', masters: 'list', tracker: 'activity', delays: 'clock', settings: 'sliders', records: 'folder' };
+const NAV_ICO = { reports: 'chart', newTicket: 'plus', tickets: 'ticket', board: 'wrench', dispatch: 'truck', masters: 'list', tracker: 'activity', delays: 'clock', alerts: 'alert', settings: 'sliders', records: 'folder' };
 const NAV_ADMIN = { reports: 1, masters: 1, settings: 1 };
 function navRender(nav) {
   const item = k => '<button class="sb-item' + (k === CURRENT ? ' active' : '') + '" data-nav="' + k + '" onclick="go(this.dataset.nav)">' + ico(NAV_ICO[k] || 'list') + '<span>' + SCREENS[k].label + '</span></button>';
@@ -854,8 +855,9 @@ function navRender(nav) {
 }
 // every role can browse records (read-only lists — actions still follow the role)
 function navList(nav) {
-  const n = nav.filter(k => k !== 'records' && k !== 'reports'), i = n.indexOf('settings');
+  const n = nav.filter(k => k !== 'records' && k !== 'reports' && k !== 'alerts'), i = n.indexOf('settings');
   if (i === -1) n.push('records'); else n.splice(i, 0, 'records');
+  if (can('admin') || can('service') || can('repair')) n.splice(n.indexOf('records'), 0, 'alerts');   // ⚠️ every working role sees the alerts of its own team
   if (can('admin')) { const m = n.indexOf('masters') !== -1 ? n.indexOf('masters') : n.indexOf('settings'); if (m === -1) n.push('reports'); else n.splice(m, 0, 'reports'); }
   return n;
 }
@@ -932,6 +934,7 @@ function enterApp(r) {
   ensureMasters();           // preload dropdown lists in the background
   ensureSettings().then(applySettings);   // SLA, lists, WhatsApp text, screens — from the Settings tab
   go(R.nav[0]);
+  alStart();
   idleStart(); weakPinBanner();
 }
 
@@ -946,6 +949,7 @@ function afterChange() {
   AS.data = {};
   ['tickets', 'board_items', 'tracker'].concat(Object.keys(REC_LISTS).map(k => 'rec_' + k)).forEach(cacheDel);
   if (CURRENT === 'tickets') tkLoad(true);
+  clearTimeout(AL.soon); AL.soon = setTimeout(alRefresh, 4000);   // a change may add or clear alerts
 }
 
 /* ============================================================
@@ -3040,6 +3044,84 @@ function stockView(id) {
   modalOpen('♻️ ' + id, kvh([['Battery', tv([r['Category'], r['Model']].filter(Boolean).join(' · '))], ['Serial', tv(r['Serial No'])], ['Status', pill(r['Status'])],
     ['Sent as', r['Issued RPL'] ? esc(r['Issued RPL']) + (r['Issued At'] ? ' · ' + esc(niceDate(r['Issued At'])) : '') : ''],
     ['Added', tv(niceDate(r['Added At']) + (r['Added By'] ? ' · ' + r['Added By'] : ''))], ['Remarks', tv(r['Remarks'])]]));
+}
+
+// ---------- ⚠️ ALERTS — the app scans its own data and lists what looks wrong ----------
+const AL = { list: [], ign: [], counts: { A: 0, B: 0, C: 0, total: 0 }, ignN: 0, days: 3, at: '', show: 'all', lim: { A: 40, B: 40, C: 40 }, timer: 0, busy: false, view: [] };
+const AL_G = { A: ['red', '🔴', 'Data wrong or incomplete'], B: ['orange', '🟠', 'Delay / stuck work'], C: ['yellow', '🟡', 'System health'] };
+function alBadge() {
+  const el = $('alBadge'); if (!el) return;
+  el.textContent = AL.counts.total > 99 ? '99+' : AL.counts.total; el.hidden = !AL.counts.total;
+}
+function alStart() {
+  clearInterval(AL.timer); AL.counts = { A: 0, B: 0, C: 0, total: 0 }; AL.list = []; AL.ign = [];
+  alRefresh();
+  AL.timer = setInterval(() => { if (localStorage.getItem('hub_token') && document.visibilityState === 'visible') alRefresh(); }, 300000);
+}
+async function alRefresh(loud) {
+  if (AL.busy || !(can('admin') || can('service') || can('repair'))) return;
+  AL.busy = true;
+  try {
+    const r = await api({ action: 'getAlerts' });
+    if (r && r.ok) { AL.list = r.alerts || []; AL.counts = r.counts; AL.ignN = r.ignoredCount || 0; AL.days = r.days || 3; AL.at = r.now || ''; alBadge(); if (CURRENT === 'alerts') alRender(); }
+    else if (loud) toast('❌ ' + ((r && r.msg) || 'Could not scan'));
+  } catch (e) { if (loud) toast('❌ Could not scan — check the network'); }
+  AL.busy = false;
+}
+async function openAlerts() {
+  AL.lim = { A: 40, B: 40, C: 40 };
+  alRender();
+  if (!AL.at) $('alBody').innerHTML = '<div class="skeleton sk-card"></div>'.repeat(3);
+  await alRefresh(true);
+  if (AL.show === 'ign') alLoadIgn();
+}
+async function alLoadIgn() {
+  try { const r = await api({ action: 'getAlerts', ignored: '1' }); if (r && r.ok) { AL.ign = r.alerts || []; AL.ignN = AL.ign.length; if (CURRENT === 'alerts') alRender(); } } catch (e) {}
+}
+function alShow(k) { AL.show = k; AL.lim = { A: 40, B: 40, C: 40 }; if (k === 'ign') alLoadIgn(); alRender(); }
+function alMore(g) { AL.lim[g] += 40; alRender(); }
+function alRender() {
+  const q = ($('alSearch').value || '').trim().toLowerCase(), c = AL.counts, ign = AL.show === 'ign';
+  const hit = a => !q || (a.title + ' ' + a.detail + ' ' + a.tid + ' ' + a.iid + ' ' + a.co + ' ' + a.c).toLowerCase().indexOf(q) !== -1;
+  $('alChips').innerHTML = [['all', 'All', c.total], ['A', '🔴 Data', c.A], ['B', '🟠 Delay', c.B], ['C', '🟡 System', c.C], ['ign', 'Ignored', AL.ignN]]
+    .map(x => '<button type="button" class="chip' + (AL.show === x[0] ? ' active' : '') + '" onclick="alShow(\'' + x[0] + '\')">' + x[1] + ' <b>' + x[2] + '</b></button>').join('');
+  $('alNote').textContent = AL.at ? 'Scanned ' + AL.at.substring(11, 16) + ' · stuck / overdue means ' + AL.days + '+ days' : '';
+  const src = (ign ? AL.ign : AL.list).filter(hit);
+  AL.view = [];
+  if (!src.length) {
+    $('alBody').innerHTML = ign ? '<div class="empty">Nothing ignored.</div>'
+      : (q || AL.show !== 'all' ? '<div class="empty">No alerts here.</div>' : '<div class="al-ok">✅ <b>All clear</b><span>Nothing looks wrong right now.</span></div>');
+    return;
+  }
+  let h = '';
+  (ign ? ['A', 'B', 'C'] : (AL.show === 'all' ? ['A', 'B', 'C'] : [AL.show])).forEach(g => {
+    const l = src.filter(a => a.g === g); if (!l.length) return;
+    const shown = l.slice(0, AL.lim[g]);
+    h += '<div class="al-grp al-' + AL_G[g][0] + '"><span>' + AL_G[g][1] + ' ' + AL_G[g][2] + '</span><b>' + l.length + '</b></div>';
+    h += shown.map(a => {
+      const i = AL.view.push(a) - 1, link = a.ty && (a.iid || a.tid);
+      return '<div class="al-row al-' + AL_G[a.g][0] + '"><div class="al-main' + (link ? ' al-link' : '') + '"' + (link ? ' onclick="alOpen(' + i + ')"' : '') + '>' +
+        '<div class="al-t">' + esc(a.title) + '</div>' + (a.detail ? '<div class="al-d">' + esc(a.detail) + '</div>' : '') +
+        '<div class="al-m"><span class="al-code">' + esc(a.c) + '</span>' + (a.tid ? '<span>' + esc(a.tid) + '</span>' : '') + (a.iid ? '<span>' + esc(a.iid) + '</span>' : '') +
+        (a.co ? '<span>' + esc(a.co) + '</span>' : '') + (a.days !== '' && a.days != null ? '<span class="al-age">' + a.days + 'd</span>' : '') +
+        (a.ign ? '<span>ignored by ' + esc(a.ign.by || '—') + (a.ign.note ? ' — ' + esc(a.ign.note) : '') + '</span>' : '') + '</div></div>' +
+        '<button type="button" class="btn btn-ghost btn-sm" onclick="alResolve(' + i + ',this)">' + (ign ? 'Restore' : 'Ignore') + '</button></div>';
+    }).join('');
+    if (l.length > shown.length) h += '<button type="button" class="btn btn-ghost btn-block" onclick="alMore(\'' + g + '\')">Show ' + Math.min(40, l.length - shown.length) + ' more (' + (l.length - shown.length) + ' left)</button>';
+  });
+  $('alBody').innerHTML = h;
+}
+function alOpen(i) {
+  const a = AL.view[i]; if (!a) return;
+  if (a.ty === 'item' && a.iid) openRecord('item', a.iid, a.tid); else if (a.tid) openRecord('ticket', a.tid, a.tid);
+}
+async function alResolve(i, btn) {
+  const a = AL.view[i]; if (!a) return;
+  const undo = AL.show === 'ign', r = await run({ action: 'resolveAlert', key: a.k, undo: undo ? '1' : '' }, btn);
+  if (!r) return;
+  toast(undo ? '✅ Alert restored' : '✅ Ignored — it is under “Ignored” if you need it back');
+  AL.busy = false; await alRefresh(); if (AL.show === 'ign') await alLoadIgn();
+  alRender();
 }
 
 /* ============================================================
