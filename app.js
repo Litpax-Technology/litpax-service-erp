@@ -837,7 +837,7 @@ const SCREENS = {
   newTicket: { id: 'scrNew',      icon: '➕', label: 'New Ticket',   title: 'New Ticket',   sub: 'Phase 1 — basic record for a call or walk-in', open: openNew },
   tickets:   { id: 'scrTickets',  icon: '📋', label: 'Tickets',      title: 'Tickets',      sub: 'All tickets — status, call log and actions', open: openTickets },
   board:     { id: 'scrBoard',    icon: '🔧', label: 'Repair Board', title: 'Repair Board', sub: 'Phase 3 — item-wise planning and stages', open: openBoard },
-  dispatch:  { id: 'scrDispatch', icon: '🚚', label: 'Dispatch',     title: 'Dispatch',     sub: 'Send out items that passed Final QC & Pack', open: openDispatch },
+  dispatch:  { id: 'scrDispatch', icon: '🚚', label: 'Dispatch',     title: 'Dispatch',     sub: 'Send out items that are ready (battery: Final QC & Pack · charger: Repair done)', open: openDispatch },
   masters:   { id: 'scrMasters',  icon: '⚙️', label: 'Masters',      title: 'Masters',      sub: 'Dropdown lists — names and battery / charger types', open: openMasters },
   tracker:   { id: 'scrTracker',  icon: '🛰️', label: 'Ticket Tracker', title: 'Ticket Tracker', sub: 'Where every ticket and battery is right now — with SLA', open: openTracker },
   delays:    { id: 'scrDelays',   icon: '⏰', label: 'Delays', title: 'Delays', sub: 'Every step with planned time, actual time and delay', open: openDelays },
@@ -849,7 +849,7 @@ const SCREENS = {
 const NAV_ICO = { reports: 'chart', newTicket: 'plus', tickets: 'ticket', board: 'wrench', dispatch: 'truck', masters: 'list', tracker: 'activity', delays: 'clock', alerts: 'alert', settings: 'sliders', records: 'folder' };
 const NAV_ADMIN = { reports: 1, masters: 1, settings: 1 };
 function navRender(nav) {
-  const item = k => '<button class="sb-item' + (k === CURRENT ? ' active' : '') + '" data-nav="' + k + '" onclick="go(this.dataset.nav)">' + ico(NAV_ICO[k] || 'list') + '<span>' + SCREENS[k].label + '</span></button>';
+  const item = k => '<button class="sb-item' + (k === CURRENT ? ' active' : '') + '" data-nav="' + k + '" onclick="go(this.dataset.nav)">' + ico(NAV_ICO[k] || 'list') + '<span>' + SCREENS[k].label + '</span>' + (k === 'alerts' ? '<em id="alBadge" class="sb-badge"' + (AL.counts.total ? '' : ' hidden') + '>' + (AL.counts.total > 99 ? '99+' : AL.counts.total) + '</em>' : '') + '</button>';
   const work = nav.filter(k => !NAV_ADMIN[k]), adm = nav.filter(k => NAV_ADMIN[k]);
   $('sbNav').innerHTML = '<div class="sb-grp">Workspace</div>' + work.map(item).join('') + (adm.length ? '<div class="sb-grp">Admin</div>' + adm.map(item).join('') : '');
 }
@@ -1666,6 +1666,11 @@ const nb = items.filter(i => i['Item Type'] === 'Battery').length, nc = items.le
 let boardItems = [];
 let boardSel = {};
 const STAGES = CONFIG.STAGES;
+// a charger has only Check → Repair (then Dispatch or Replace); a battery has the 5 repair stages
+if (!CONFIG.CHARGER_STAGES) CONFIG.CHARGER_STAGES = ['Check & Diagnose', 'Repair'];
+const isChg = t => /charg/i.test(String(t || ''));
+const stagesFor = it => isChg(it && (it.itemType || it.type || it['Item Type'])) ? CONFIG.CHARGER_STAGES : STAGES;
+const lastOf = it => { const l = stagesFor(it); return l[l.length - 1]; };
 
 function mapItem(it) {
   return {
@@ -1716,9 +1721,10 @@ function boardRender() {
 
   // planned cards
   const card = it => {
-    const idx = STAGES.indexOf(it.status), inPlan = idx === -1, last = STAGES.length - 1;
-    const pct = inPlan ? 0 : Math.round((idx + 1) / STAGES.length * 100);
-    const opts = STAGES.map(s => '<option value="' + esc(s) + '"' + (s === it.status ? ' selected' : '') + '>' + esc(s) + '</option>').join('');
+    const SL = stagesFor(it), chg = isChg(it.itemType);
+    const idx = SL.indexOf(it.status), inPlan = idx === -1, last = SL.length - 1;
+    const pct = inPlan ? 0 : Math.round((idx + 1) / SL.length * 100);
+    const opts = SL.map(s => '<option value="' + esc(s) + '"' + (s === it.status ? ' selected' : '') + '>' + esc(s) + '</option>').join('');
     return '<div class="board-card' + (idx === last ? ' ready' : '') + '">' +
       '<div class="bc-top"><span class="bc-id">' + esc(it.itemId) + '</span>' +
         '<button class="bc-remove" title="Move back to Pending" data-id="' + esc(it.itemId) + '" onclick="boardRemovePlan(this.dataset.id)">✕</button></div>' +
@@ -1729,10 +1735,10 @@ function boardRender() {
       '<button type="button" class="bc-fault' + (it.fault ? '' : ' empty') + '" data-id="' + esc(it.itemId) + '" onclick="itemInfoOpen(this.dataset.id)">' +
         (it.fault ? '🔎 ' + esc(it.fault) + (it.cost !== '' ? ' · ' + rupee(it.cost) : '') : '＋ Add fault code &amp; cost') + '</button>' +
       '<button type="button" class="bc-fault bc-report' + (it.result ? '' : ' empty') + '" data-id="' + esc(it.itemId) + '" data-t="' + esc(it.ticketId) + '" onclick="reportOpen(this.dataset.id, this.dataset.t)">' +
-        (it.result ? '🧾 ' + esc(it.result) + (it.cost !== '' && it.cost != null ? ' · ' + rupee(it.cost) : '') : '🧾 Repair report — needed before ' + esc(STAGES[last])) + '</button>' +
+        (it.result ? '🧾 ' + esc(it.result) + (it.cost !== '' && it.cost != null ? ' · ' + rupee(it.cost) : '') : (chg ? '🧾 Repair report (optional)' : '🧾 Repair report — needed before ' + esc(SL[last]))) + '</button>' +
       (it.replacementId ? '<div class="bc-info"><span class="tag tag-violet">🔁 Exchange · ' + esc(it.replacementId) + '</span></div>' : '') +
       '<div class="bc-prog"><div style="width:' + pct + '%"></div></div>' +
-      '<div class="bc-lbl">' + (inPlan ? 'In Planning — pick a stage' : 'Stage ' + (idx + 1) + '/' + STAGES.length + (idx === last ? ' · Ready ✅' : '')) + '</div>' +
+      '<div class="bc-lbl">' + (inPlan ? 'In Planning — pick a stage' : 'Stage ' + (idx + 1) + '/' + SL.length + (idx === last ? ' · Ready ✅' : '')) + '</div>' +
       '<select data-id="' + esc(it.itemId) + '" onchange="boardSetStage(this.dataset.id, this.value)">' +
         (inPlan ? '<option value="" selected disabled>-- Select stage --</option>' : '') + opts + '</select>' +
       (it.stageAt ? '<div class="bc-at">Updated: ' + esc(it.stageAt) + '</div>' : '') +
@@ -1797,7 +1803,7 @@ async function boardRemovePlan(itemId) {
 async function boardSetStage(itemId, stage) {
   if (!stage) return;
   const it = boardItems.find(x => x.itemId === itemId);
-  if (stage === STAGES[STAGES.length - 1] && it && !it.result) {   // report first
+  if (it && !isChg(it.itemType) && stage === lastOf(it) && !it.result) {   // battery: report first (charger has no gate)
     boardRender(); toast('🧾 Fill the Repair Report first'); return reportOpen(itemId, it.ticketId);
   }
   const prev = it ? it.status : '';
@@ -1805,7 +1811,7 @@ async function boardSetStage(itemId, stage) {
   const r = await run({ action: 'updateStage', itemId, stage });
   if (!r) { if (it) { it.status = prev; boardRender(); } return; }
   cacheSet('board_items', boardItems); cacheDel('tickets'); cacheDel('tracker');
-  if (stage === STAGES[STAGES.length - 1]) toast('✅ ' + itemId + ' is ready — it will appear in Dispatch');
+  if (it && stage === lastOf(it)) toast('✅ ' + itemId + ' is ready — it will appear in Dispatch');
 }
 
 /* ============================================================
@@ -1827,8 +1833,7 @@ async function dispLoad() {
   try {
     const r = await api({ action: 'getItems' });
     if (!r || !r.ok) { toast('❌ ' + ((r && r.msg) || 'Could not load')); return; }
-    const last = STAGES[STAGES.length - 1];
-    dispItems = (r.items || []).map(mapItem).filter(it => it.status === last && !it.replacementId);   // exchanged batteries go to stock, not to the customer
+    dispItems = (r.items || []).map(mapItem).filter(it => it.status === lastOf(it) && !it.replacementId);   // exchanged batteries go to stock, not to the customer
     dispSel = {}; dispRender();
   } catch (e) { if (e !== 'auth') $('dList').innerHTML = '<div class="empty">Could not load data ❌</div>'; }
 }
@@ -1841,7 +1846,7 @@ function dispRender() {
     '<span class="ms-main"><b>' + esc(it.itemId) + '</b> · ' + esc(it.customer) + ' ' + repeatTag(it.repeat) + '<br><small>' + itemDesc(it) + (it.serial ? ' · SN ' + esc(it.serial) : '') + '</small>' +
     '<button type="button" class="bc-fault' + (it.fault ? '' : ' empty') + '" data-id="' + esc(it.itemId) + '" onclick="event.preventDefault();itemInfoOpen(this.dataset.id)">' +
       (it.fault ? '🔎 ' + esc(it.fault) + (it.cost !== '' ? ' · ' + rupee(it.cost) : '') : '⚠️ No fault code — add') + '</button></span></label>'
-  ).join('') : '<div class="empty">' + (dispItems.length ? 'No matches 🔍' : 'No items at Final QC & Pack ✅') + '</div>';
+  ).join('') : '<div class="empty">' + (dispItems.length ? 'No matches 🔍' : 'No items ready for dispatch ✅') + '</div>';
   $('dSelCount').textContent = Object.keys(dispSel).filter(k => dispSel[k]).length;
 }
 
@@ -2055,10 +2060,10 @@ function trkModel(t) {
     const ev = it.events || [], times = n => ev.filter(e => e.e === n).map(e => tsOf(e.t)).filter(Boolean);
     const isDisp = itemDone(it.status);
     const planned = times('Planned').sort((a, b) => a - b)[0] || 0;
-    const qc = times(last).sort((a, b) => b - a)[0] || 0;
+    const SL = stagesFor(it), qc = times(SL[SL.length - 1]).sort((a, b) => b - a)[0] || 0;
     const disp = times('Dispatched').sort((a, b) => b - a)[0] || 0;
-    const idx = ST.indexOf(it.status);
-    return Object.assign({}, it, { isDisp, planned, disp, qc: qc || (isDisp ? disp : 0), step: isDisp ? ST.length : (idx >= 0 ? idx + 1 : 0) });
+    const idx = SL.indexOf(it.status);
+    return Object.assign({}, it, { isDisp, planned, disp, qc: qc || (isDisp ? disp : 0), n: SL.length, step: isDisp ? SL.length : (idx >= 0 ? idx + 1 : 0) });
   });
   const nItems = items.length, nDisp = items.filter(i => i.isDisp).length, qcCount = items.filter(i => i.qc).length;
   const repStart = items.reduce((a, i) => (i.planned && (!a || i.planned < a)) ? i.planned : a, 0);
@@ -2092,7 +2097,7 @@ function trkModel(t) {
   if (!closed && !solved) {
     eta = now + segs.reduce((a, s) => a + (s.state === 'todo' ? s.tgt : s.running ? Math.max(s.tgt - s.dur, 0) : 0), 0);
   }
-  const itemFrac = nItems ? items.reduce((a, i) => a + i.step / (ST.length || 1), 0) / nItems : 0;
+  const itemFrac = nItems ? items.reduce((a, i) => a + i.step / (i.n || 1), 0) / nItems : 0;
   const pct = closed ? 100 : Math.round(((curIdx - 1) + (curIdx === 5 ? itemFrac : 0)) / (list.length - 1) * 100);
   const nowLabel = cancelled ? 'Cancelled' : closed ? 'Completed' : (curIdx === 5 && !repStart ? 'Waiting for repair' : TRK_NOW[Math.min(curIdx, 5)]);
 
@@ -2207,6 +2212,8 @@ function trkEvLabel(e) {
   if (e === 'Dispatched') return 'Dispatched';
   if (e === 'Removed from plan') return 'Removed from plan';
   if (e === last) return 'Final QC & Pack — ready';
+  const CS = CONFIG.CHARGER_STAGES || [];
+  if (CS.indexOf(e) !== -1) return e === CS[CS.length - 1] ? 'Charger ' + e.toLowerCase() + ' — ready' : 'Charger stage: ' + e;
   return 'Repair stage: ' + e;
 }
 
@@ -2229,8 +2236,8 @@ function trkOpen(id) {
     '<div class="trd-item"><div class="r1"><b>' + (/charg/i.test(it.type || '') ? '⚡ ' : '🔋 ') + esc(it.id) + '</b><span>' +
     esc([it.category, it.model].filter(Boolean).join(' · ')) + '</span></div>' +
     ((it.serial || it.fault) ? '<div class="r1"><span>' + esc([it.serial && 'SN ' + it.serial, it.fault && 'Fault: ' + it.fault].filter(Boolean).join(' · ')) + '</span>' + repeatTag(it.repeat) + '</div>' : '') +
-    '<div class="r1"><span>' + esc(it.isDisp ? 'Dispatched' : (it.status || 'Received')) + '</span><span>' + it.step + '/' + ST.length + '</span></div>' +
-    '<div class="bar"><i style="width:' + Math.round(it.step / (ST.length || 1) * 100) + '%"></i></div></div>').join('') + '</div>' : '';
+    '<div class="r1"><span>' + esc(it.isDisp ? 'Dispatched' : (it.status || 'Received')) + '</span><span>' + it.step + '/' + (it.n || ST.length) + '</span></div>' +
+    '<div class="bar"><i style="width:' + Math.round(it.step / (it.n || ST.length || 1) * 100) + '%"></i></div></div>').join('') + '</div>' : '';
 
   const evs = [], add = (ts, title, sub, tag) => { if (ts) evs.push({ ts, title, sub, tag }); };
   add(m.created, 'Ticket registered', t.createdBy ? 'by ' + t.createdBy : '');
@@ -2275,6 +2282,7 @@ function applySettings(S) {
   if (!S || !S.cfg) return;
   const c = S.cfg;
   if (c.STAGES && c.STAGES.length >= 2) CONFIG.STAGES.splice(0, CONFIG.STAGES.length, ...c.STAGES);
+  if (c.CHARGER_STAGES && c.CHARGER_STAGES.length >= 2) CONFIG.CHARGER_STAGES.splice(0, CONFIG.CHARGER_STAGES.length, ...c.CHARGER_STAGES);
   ['PURCHASE_AGE', 'WARRANTY', 'STATES'].forEach(k => { if (c[k] && c[k].length) CONFIG[k] = c[k]; });
   ['TRACK_URL', 'WA_COUNTRY', 'COMPANY'].forEach(k => { if (c[k]) CONFIG[k] = c[k]; });
   CONFIG.SUPPORT_PHONE = c.SUPPORT_PHONE || '';
@@ -2842,7 +2850,7 @@ function renderItem() {
       ['Parts cost', tv(rupee(it['Parts Cost']))], ['Labour', tv(rupee(it['Labour']))], ['Repair cost', '<b>' + tv(rupee(it['Repair Cost'])) + '</b>'], ['By', tv((it['Report By'] || '') + ' · ' + (it['Report At'] || ''))]]) +
       (myParts.length ? '<table class="as-table"><tr><th>ID</th><th>Part</th><th>Qty</th><th>Rate</th><th>Amount</th></tr>' + myParts.map(p => '<tr><td>' + idChip(p['Part Use ID']) + '</td><td>' + esc(p['Part']) + '</td><td>' + esc(p['Qty']) +
         '</td><td>' + esc(rupee(p['Rate'])) + '</td><td>' + esc(rupee(p['Amount'])) + '</td></tr>').join('') + '</table>' : '<div class="muted-sm">No parts used</div>'))
-    : '<div class="empty sm">No repair report yet' + (can('repair') ? ' — fill it before ' + esc(STAGES[STAGES.length - 1]) : '') + '</div>';
+    : '<div class="empty sm">No repair report yet' + (can('repair') && !isChg(it['Item Type']) ? ' — fill it before ' + esc(STAGES[STAGES.length - 1]) : '') + '</div>';
   if (DR_TAB === 'stages') body += log.length ? '<div class="timeline">' + log.map(l =>
       '<div class="tl-item"><div class="tl-head"><b>' + idChip(l['Log ID'], !l['Log ID']) + ' ' + esc(l['Event']) + '</b><span>' + esc(l['Time']) + ' · ' + esc(l['By']) + '</span></div>' +
       (l['Plan Date'] ? '<div class="muted-sm">Plan date ' + esc(l['Plan Date']) + '</div>' : '') + '</div>').join('') + '</div>' : '<div class="empty sm">No stage changes yet</div>';
@@ -2974,9 +2982,7 @@ function recRender() {
     (rows.length > REC_LIMIT ? '<button class="btn btn-ghost btn-block" onclick="REC_LIMIT += 200; recRender()">Show more (' + (rows.length - REC_LIMIT) + ')</button>' : '');
 }
 
-// 4) naye functions — "DELAYS / FMS" wale comment banner se theek pehle paste karo
-// ---------- ♻️ Refurb stock: opening stock (batteries already on the shelf) ----------
-// ---------- ♻️ Refurb stock: opening stock — every model in ONE save ----------
+// ---------- ♻️ Refurb stock: opening stock (batteries already on the shelf) — every model in ONE save ----------
 let OS_ROWS = [];
 function stockAddOpen() {
   ensureModels(); OS_ROWS = [{ category: '', model: '', serials: '', qty: '' }];
@@ -3130,7 +3136,7 @@ async function alResolve(i, btn) {
    Service sees Service steps, Repair sees Repair steps, Attendant/Admin see all.
    Only Admin can change a Planned time (reason required, original kept).
    ============================================================ */
-let DLY = [], DLY_STEPS = [], DLY_EVENTS = [], DLY_STAGES = [], DLY_OFF = 0, DLY_ROLE = '', dlyMode = 'grid', dlyView = 'late', dlyTeam = '', dlyLimit = 100, dlyTimer = 0;
+let DLY = [], DLY_STEPS = [], DLY_EVENTS = [], DLY_STAGES = [], DLY_OFF = 0, DLY_ROLE = '', dlyMode = 'grid', dlyView = 'late', dlyTeam = '', dlyLimit = 100, dlyTimer = 0, dlyScope = 'open', DLY_FULL = false;
 const DLY_GRID_VIEWS = [['late', 'Late'], ['open', 'Open'], ['done', 'Completed'], ['all', 'All']];
 const DLY_LIST_VIEWS = [['late', 'Late'], ['soon', 'Late + due in 4h'], ['pending', 'All pending'], ['done', 'Done'], ['all', 'Everything']];
 const dlyNow = () => Date.now() + DLY_OFF;
@@ -3143,17 +3149,18 @@ function openDelays() {
     if (document.visibilityState === 'visible') dlyLoad(true);
   }, 60000);
 }
-async function dlyLoad(silent) {
-  if (!DLY.length && !silent) $('dlyBody').innerHTML = '<div class="skeleton sk-card"></div>'.repeat(3);
+async function dlyLoad(silent, full) {
+  if (full === undefined) full = DLY_FULL;
+  if ((!DLY.length || full !== DLY_FULL) && !silent) $('dlyBody').innerHTML = '<div class="skeleton sk-card"></div>'.repeat(3);
   try {
-    const r = await api({ action: 'getFms' });
+    const r = await api(full ? { action: 'getFms', all: '1' } : { action: 'getFms' });
     if (!r || !r.ok) { if (!silent) toast('❌ ' + ((r && r.msg) || 'Could not load delays')); return; }
-    DLY = r.tasks || []; DLY_STEPS = r.steps || []; DLY_EVENTS = r.events || []; DLY_STAGES = r.stages || CONFIG.STAGES || []; DLY_ROLE = r.role || role(); DLY_OFFICE = r.office || { on: false };
+    DLY = r.tasks || []; DLY_FULL = !!full; DLY_STEPS = r.steps || []; DLY_EVENTS = r.events || []; DLY_STAGES = r.stages || CONFIG.STAGES || []; DLY_ROLE = r.role || role(); DLY_OFFICE = r.office || { on: false };
     const sv = tsOf(r.now); DLY_OFF = sv ? sv - Date.now() : 0;
     dlyRender();
   } catch (e) { if (e !== 'auth' && !silent && !DLY.length) $('dlyBody').innerHTML = '<div class="empty">Could not load data ❌</div>'; }
 }
-function dlySet(k, v) { if (k === 'mode') { dlyMode = v; dlyView = 'late'; } else if (k === 'view') dlyView = v; else dlyTeam = v; dlyLimit = 100; dlyRender(); }
+function dlySet(k, v) { if (k === 'scope') { dlyScope = v; dlyLimit = 100; if (v !== 'open' && !DLY_FULL) { dlyLoad(false, true); return; } } else if (k === 'mode') { dlyMode = v; dlyView = 'late'; } else if (k === 'view') dlyView = v; else dlyTeam = v; dlyLimit = 100; dlyRender(); }
 
 // one task → state + minutes late (Pending: late = now past planned · Done: late = it finished after planned)
 function dlyModel(x) {
@@ -3161,6 +3168,7 @@ function dlyModel(x) {
   let state, over = 0;
   if (pending) { over = now - p; state = over > 0 ? 'late' : (over > -4 * 3600e3 ? 'soon' : 'ok'); }
   else if (x.status === 'Skipped') state = 'skipped';
+  else if (x.status === 'Done' && !x.actual) state = 'norec';
   else { over = (Number(x.delay) || 0) * 3600e3; state = over > 0 ? 'donelate' : 'done'; }
 return Object.assign({}, x, { _p: p, _a: a, _over: over, _state: state, _pending: pending });
 }
@@ -3208,6 +3216,7 @@ function dlyRows(all) {
 function dlyCellHtml(c) {
   if (!c) return '<td class="fms-c none">—</td>';
   if (c._state === 'skipped') return '<td class="fms-c skip" title="The other path was taken">Skipped</td>';
+  if (c._state === 'norec') return '<td class="fms-c skip" title="Finished, but the time was never recorded" data-id="' + esc(c.id) + '" onclick="dlyOpen(this.dataset.id)">Done<small>time not recorded</small></td>';
   const P = 'P ' + fmtDT(c._p);
   let cls, body;
   if (c._pending) {
@@ -3221,15 +3230,17 @@ function dlyCellHtml(c) {
 }
 function dlyRender() {
   if (!$('dlyBody')) return;
-  const all = DLY.map(dlyModel), q = ($('dlySearch').value || '').trim().toLowerCase();
+  const isShut = x => x.tstatus === 'Closed' || x.tstatus === 'Cancelled';
+  const all = DLY.map(dlyModel).filter(x => dlyScope === 'all' || (dlyScope === 'closed') === isShut(x)), q = ($('dlySearch').value || '').trim().toLowerCase();
   const pend = all.filter(x => x._pending), late = pend.filter(x => x._state === 'late'), soon = pend.filter(x => x._state === 'soon');
-  const done = all.filter(x => x.status === 'Done'), onTime = done.filter(x => !(Number(x.delay) > 0)).length;
+  const done = all.filter(x => x.status === 'Done' && x._a), onTime = done.filter(x => !(Number(x.delay) > 0)).length;
   const kpi = (lbl, val, cls, sub) => '<div class="kpi ' + (cls || '') + '"><span>' + lbl + '</span><b>' + val + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
   $('dlyKpis').innerHTML = kpi('Late now', late.length, late.length ? 'late' : 'good', 'pending past planned time') +
     kpi('Due in 4 hours', soon.length, soon.length ? 'risk' : '', 'about to go late') +
     kpi('Done on time', done.length ? Math.round(onTime * 100 / done.length) + '%' : '—', done.length && onTime / done.length < .8 ? 'risk' : 'good', done.length + ' finished steps') +
     kpi('Time changed', pend.filter(x => x.edited).length, '', 'planned time edited by admin');
-  $('dlyMode').innerHTML = [['grid', 'Grid'], ['list', 'Task list']].map(m => '<button type="button" class="chip' + (dlyMode === m[0] ? ' on' : '') + '" onclick="dlySet(\'mode\',\'' + m[0] + '\')">' + m[1] + '</button>').join('');
+  $('dlyMode').innerHTML = [['grid', 'Grid'], ['list', 'Task list']].map(m => '<button type="button" class="chip' + (dlyMode === m[0] ? ' on' : '') + '" onclick="dlySet(\'mode\',\'' + m[0] + '\')">' + m[1] + '</button>').join('') +
+    '<span class="fms-sep"></span>' + [['open', 'Open tickets'], ['closed', 'Closed'], ['all', 'All']].map(m => '<button type="button" class="chip' + (dlyScope === m[0] ? ' on' : '') + '" onclick="dlySet(\'scope\',\'' + m[0] + '\')">' + m[1] + '</button>').join('');
   const multi = DLY_ROLE !== 'service' && DLY_ROLE !== 'repair';
   $('dlyTeams').style.display = multi ? '' : 'none';
      if ($('dlyStepsBtn')) $('dlyStepsBtn').style.display = can('admin') ? '' : 'none';
@@ -3270,8 +3281,8 @@ function dlyRender() {
   const shown = rows.slice(0, dlyLimit), admin = can('admin');
   $('dlyBody').innerHTML = rows.length ? '<div class="fms-wrap"><table class="fms-t list"><thead><tr><th>Step</th><th>Ticket / Battery</th><th>Customer</th><th>Team</th><th>Planned</th><th>Actual</th><th>Delay</th><th>Status</th><th></th></tr></thead><tbody>' +
     shown.map(x => {
-      const st = x._pending ? (x._state === 'late' ? '<b class="fms-l">Late</b>' : x._state === 'soon' ? '<b class="fms-s">Due soon</b>' : '<span class="fms-w">Pending</span>') : '<b class="fms-ok">Done' + (x.result ? ' · ' + esc(x.result) : '') + '</b>';
-      const dl = x._pending ? (x._state === 'late' ? '<b class="fms-l">+' + fmtDur(x._over) + '</b>' : '—') : (x._over > 0 ? '<b class="fms-l">+' + fmtDur(x._over) + '</b>' : '<span class="fms-ok">0</span>');
+      const st = x._pending ? (x._state === 'late' ? '<b class="fms-l">Late</b>' : x._state === 'soon' ? '<b class="fms-s">Due soon</b>' : '<span class="fms-w">Pending</span>') : '<b class="fms-ok">Done' + (x.result ? ' · ' + esc(x.result) : '') + '</b>' + (x._state === 'norec' ? '<small>time not recorded</small>' : '');
+      const dl = x._pending ? (x._state === 'late' ? '<b class="fms-l">+' + fmtDur(x._over) + '</b>' : '—') : x._state === 'norec' ? '—' : (x._over > 0 ? '<b class="fms-l">+' + fmtDur(x._over) + '</b>' : '<span class="fms-ok">0</span>');
       return '<tr class="' + (x._state === 'late' ? 'late' : '') + '"><td><b>' + esc(x.step) + '</b></td><td class="fms-id">' + lk(dlyRefType(x), x.ref, x.tid, x.ref) + (x.item ? '<small>' + esc(x.item) + '</small>' : '') + '</td>' +
         '<td class="fms-cu"><b>' + esc(x.company || x.person || '—') + '</b></td><td><span class="pill pill-' + (x.team === 'repair' ? 'amber' : 'blue') + '">' + esc(x.team) + '</span></td>' +
         '<td>' + esc(fmtDT(x._p)) + (x.edited ? '<small>was ' + esc(fmtDT(tsOf(x.orig))) + '</small>' : '') + '</td><td>' + (x._a ? esc(fmtDT(x._a)) : '—') + '</td><td>' + dl + '</td><td>' + st + '</td>' +
@@ -3286,8 +3297,8 @@ function dlyOpen(id) {
   const x = DLY.map(dlyModel).find(t => t.id === id); if (!x) return;
   const d = new Date(x._p), val = d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + 'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   const kv = [['Step', esc(x.step) + ' · ' + esc(x.team)], ['Record', lk(dlyRefType(x), x.ref, x.tid, x.ref)], ['Customer', esc(x.company || x.person)],
-    ['Planned', esc(fmtDT(x._p))], ['Actual', x._a ? esc(fmtDT(x._a)) : 'not done yet'],
-    ['Delay', x._pending ? (x._state === 'late' ? '+' + fmtDur(x._over) + ' so far' : 'not late') : (x._over > 0 ? '+' + fmtDur(x._over) : 'on time')],
+    ['Planned', esc(fmtDT(x._p))], ['Actual', x._a ? esc(fmtDT(x._a)) : (x._state === 'norec' ? 'time not recorded' : 'not done yet')],
+    ['Delay', x._pending ? (x._state === 'late' ? '+' + fmtDur(x._over) + ' so far' : 'not late') : (x._state === 'norec' ? 'not known' : x._over > 0 ? '+' + fmtDur(x._over) : 'on time')],
     ['Status', esc(x.status)], ['Time changed', x.edited ? 'was ' + esc(fmtDT(tsOf(x.orig))) + ' · ' + esc(x.edited) + ' · ' + esc(x.why || '') : '']];
   modalOpen(x.step, kvh(kv) + (can('admin') && x._pending ?
     '<label class="lbl" style="margin-top:12px">New planned time</label><input id="dlyNew" type="datetime-local" class="search" value="' + val + '">' +
