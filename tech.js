@@ -8,6 +8,7 @@
 
 const T = {
   stages: [],     // server se (Code.gs REPAIR_STAGES)
+  cstages: [],    // server se (Code.gs CHARGER_STAGES) — charger sirf Check → Repair
   items: [],      // aaj ke planned items
   open: {},       // repairId -> expanded?
   busy: {},       // itemId -> tick in progress
@@ -45,8 +46,10 @@ function toast(msg, ok) {
   clearTimeout(toast._t);
   toast._t = setTimeout(() => { t.className = 'toast'; }, 2800);
 }
-function stageIdx(status) { return status === 'In Planning' ? -1 : T.stages.indexOf(status); }
-function isComplete(it) { return T.stages.length > 0 && stageIdx(it.status) === T.stages.length - 1; }
+const isChgIt = it => /charg/i.test((it && it.itemType) || '');
+function stagesOf(it) { return isChgIt(it) && T.cstages.length ? T.cstages : T.stages; }
+function stageIdx(it) { return it.status === 'In Planning' ? -1 : stagesOf(it).indexOf(it.status); }
+function isComplete(it) { const sl = stagesOf(it); return sl.length > 0 && stageIdx(it) === sl.length - 1; }
 function anyBusy() { return Object.keys(T.busy).length > 0; }
 
 /* ---------- load ---------- */
@@ -65,6 +68,7 @@ function tLoad(silent) {
       return;
     }
     T.stages = res.stages || [];
+    T.cstages = res.chargerStages || [];
     T.items = res.items || [];
     T.loaded = true;
     render();
@@ -116,8 +120,8 @@ function render() {
 function jobHtml(rid, items) {
   const doneN = items.filter(isComplete).length;
   const all = doneN === items.length;
-  const totalSteps = items.length * T.stages.length;
-  const stepsDone = items.reduce((a, it) => a + Math.max(0, stageIdx(it.status) + 1), 0);
+  const totalSteps = items.reduce((a, it) => a + stagesOf(it).length, 0);
+  const stepsDone = items.reduce((a, it) => a + Math.max(0, stageIdx(it) + 1), 0);
   const pct = totalSteps ? Math.round(stepsDone / totalSteps * 100) : 0;
   const open = !!T.open[rid];
 
@@ -135,14 +139,14 @@ function jobHtml(rid, items) {
 }
 
 function itemHtml(it) {
-  const idx = stageIdx(it.status);
-  const last = T.stages.length - 1;
-  const isChg = /charg/i.test(it.itemType || '');
+  const SL = stagesOf(it), idx = stageIdx(it);
+  const last = SL.length - 1;
+  const isChg = isChgIt(it);
   const busy = !!T.busy[it.itemId];
   const info = [it.model, it.serialNo ? 'S/N ' + it.serialNo : '', it.problemType]
     .filter(Boolean).map(esc).join(' · ');
 
-  const steps = T.stages.map((s, i) => {
+  const steps = SL.map((s, i) => {
     let cls = 'locked', dot = String(i + 1), btn = '';
     if (i <= idx) { cls = 'done'; dot = '✓'; }
     else if (i === idx + 1) {
@@ -169,9 +173,9 @@ function tick(itemId) {
   if (T.busy[itemId]) return;                       // double-tap guard
   const it = T.items.find(x => x.itemId === itemId);
   if (!it) return;
-  const idx = stageIdx(it.status);
-  if (idx >= T.stages.length - 1) return;
-  const next = T.stages[idx + 1];
+  const SL = stagesOf(it), idx = stageIdx(it);
+  if (idx >= SL.length - 1) return;
+  const next = SL[idx + 1];
 
   T.busy[itemId] = true;
   render();
