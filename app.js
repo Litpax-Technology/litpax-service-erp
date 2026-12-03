@@ -1454,6 +1454,25 @@ async function pickupSave(btn) {
   modalClose(); toast('✅ Pickup saved' + (r.pickupId ? ' — ' + r.pickupId : '') + (file ? ' with builty' : '')); DR_TAB = 'pickups'; afterChange(); drawerReload();
 }
 
+// direct receive (no pickup arranged — walk-in / transport / courier straight to the service center)
+function arrivalHtml() {
+  return '<div class="fg full" style="margin-bottom:12px"><label>How did the items reach us? <b>*</b></label>' +
+    '<div class="seg" id="r_arrSeg">' +
+      '<button type="button" data-v="By hand" onclick="segPick(this);arrToggle()">🚶 By hand</button>' +
+      '<button type="button" data-v="Transport" onclick="segPick(this);arrToggle()">🚚 Transport</button>' +
+      '<button type="button" data-v="Courier" onclick="segPick(this);arrToggle()">📦 Courier</button>' +
+    '</div></div>' +
+    '<div id="r_arrBox" class="form-grid" style="display:none">' +
+      fg('Transport / Courier name <b>*</b>', 'r_arrTr', 'text', '', ' maxlength="100"') +
+      fg('LR / Docket No', 'r_arrLr', 'text', '', ' maxlength="60"') +
+      fg('No. of Boxes', 'r_arrBoxes', 'number', '', ' min="0" max="999"') +
+    '</div>';
+}
+function arrToggle() {
+  const v = segVal('r_arrSeg');
+  $('r_arrBox').style.display = v && v !== 'By hand' ? '' : 'none';
+}
+
 /* ---- Received (one row per unit: type + model) ---- */
 // which pickup these items came with + what it said was coming
 let RECV = { pid: '', eb: 0, ec: 0, from: '', start: 1 };
@@ -1472,6 +1491,7 @@ async function receiveOpen(pickupId) {
       fg('Battery Qty', 'r_bq', 'number', eb, ' min="0" max="50" oninput="recvUnits()"') +
       fg('Charger Qty', 'r_cq', 'number', ec, ' min="0" max="50" oninput="recvUnits()"') +
     '</div>' +
+    (!pk ? arrivalHtml() : '') +
     '<div id="r_units"></div>' +
     '<div class="fg full" style="margin-bottom:12px"><label>Received along with the items</label><div id="r_acc" class="chk-list">' +
       ((M().accessory || []).length ? M().accessory.map(x => '<label class="set-chk"><input type="checkbox" value="' + esc(x) + '"> ' + esc(x) + '</label>').join('') : '<span class="muted-sm">Admin can add these in Masters → Accessory</span>') + '</div></div>' +
@@ -1568,10 +1588,18 @@ async function recvSave(btn) {
   }
   if (!items.length) return toast('⚠️ Enter battery or charger quantity');
   if (!$('r_date').value) return toast('⚠️ Enter received date');
+  let arr = {};
+  if ($('r_arrSeg')) {
+    const a = segVal('r_arrSeg');
+    if (!a) return toast('⚠️ Select how the items reached us');
+    arr = { arrivedBy: a, arrTransport: a === 'By hand' ? '' : $('r_arrTr').value.trim(),
+            arrLr: a === 'By hand' ? '' : $('r_arrLr').value.trim(), arrBoxes: $('r_arrBoxes').value };
+    if (a !== 'By hand' && !arr.arrTransport) return toast('⚠️ Enter the transport / courier name');
+  }
   if (!confirm(items.length + ' items will be received and sent to Repair. Continue?')) return;
 
   const accessories = Array.from(document.querySelectorAll('#r_acc input:checked')).map(i => i.value);
-  const r = await run({ action: 'markReceived', ticketId: id, pickupId: RECV.pid, receivedDate: $('r_date').value, items, accessories, remarks: $('r_rem').value.trim() }, btn, true);
+  const r = await run(Object.assign({ action: 'markReceived', ticketId: id, pickupId: RECV.pid, receivedDate: $('r_date').value, items, accessories, remarks: $('r_rem').value.trim() }, arr), btn, true);
   if (!r) return;
   afterChange();
   const rep = r.repeats || [];
