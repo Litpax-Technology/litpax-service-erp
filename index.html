@@ -268,7 +268,7 @@
           <div id="n_phoneInfo" class="fg full" style="display:none"></div>
           <div class="fg full"><label>Customer Company Name <b>*</b></label><input id="n_company" maxlength="150" placeholder="e.g. ABC Motors"></div>
           <div class="fg"><label>Customer Type</label><select id="n_ctype"></select></div>
-          <div class="fg"><label>How did they reach us?</label><select id="n_source"></select></div>
+          <div class="fg"><label>How did they reach us?</label><select id="n_source" onchange="newSourceChange()"></select></div>
           <div class="fg full"><label>Dealer <span class="opt">(optional)</span></label>
             <div class="sel-add"><select id="n_brand"></select><button type="button" class="btn btn-ghost" onclick="dealerAddToggle(true)">＋ Add</button></div>
             <div id="dealerAddRow" class="sel-add" style="display:none;margin-top:8px">
@@ -287,9 +287,10 @@
           <div class="fg"><label>Invoice No</label><input id="n_invoice" maxlength="60"></div>
           <div class="fg"><label>Purchase Date</label><input id="n_pdate" type="date"></div>
           <div class="fg"></div>
-          <div class="fg"><label>Batteries coming</label><input id="n_expB" type="number" min="0" max="50" placeholder="0"></div>
-          <div class="fg"><label>Chargers coming</label><input id="n_expC" type="number" min="0" max="50" placeholder="0"></div>
-          <div class="fg full"><label>Have the items been sent to the company? <b>*</b></label>
+          <div class="fg n-notwalk"><label>Batteries coming</label><input id="n_expB" type="number" min="0" max="50" placeholder="0"></div>
+          <div class="fg n-notwalk"><label>Chargers coming</label><input id="n_expC" type="number" min="0" max="50" placeholder="0"></div>
+          <div class="fg full" id="n_walkNote" style="display:none"><div class="note">🚶 <b>Walk-in</b> — after Create, the item form opens (battery / charger, model, serial). The ticket goes straight to Repair, no service call needed.</div></div>
+          <div class="fg full n-notwalk"><label>Have the items been sent to the company? <b>*</b></label>
             <div class="seg" id="n_sentSeg">
               <button type="button" data-v="Yes" onclick="segPick(this)">🚚 Yes, already sent</button>
               <button type="button" data-v="No" onclick="segPick(this)">✋ No</button>
