@@ -1001,6 +1001,21 @@ function newReset() {
   dealerAddToggle(false);
   document.querySelectorAll('#n_sentSeg button').forEach(b => b.classList.remove('on'));
   $('newForm').style.display = 'block'; $('newSuccess').style.display = 'none';
+  newSourceChange();
+}
+
+// Walk-in = customer brought the items to the company → skip call / pickup, receive right away
+function isWalkIn(v) { return /walk/i.test(String(v || '')); }
+function newSourceChange() {
+  const w = isWalkIn($('n_source').value);
+  document.querySelectorAll('.n-notwalk').forEach(el => { el.style.display = w ? 'none' : ''; });
+  $('n_walkNote').style.display = w ? '' : 'none';
+  $('n_submit').textContent = w ? 'Create & Receive Items →' : 'Create Ticket ✓';
+}
+async function walkInReceive(id) {
+  go('tickets');
+  await drawerOpen(id);
+  if (CUR && CUR.ticket && CUR.ticket['Ticket ID'] === id) receiveOpen();
 }
 
 async function ticketCreate() {
@@ -1009,6 +1024,8 @@ async function ticketCreate() {
     city: v('n_city'), state: v('n_state'), complaint: v('n_complaint'), customerType: v('n_ctype'), source: v('n_source'),
     vehicle: v('n_vehicle'), invoice: v('n_invoice'), purchaseDate: v('n_pdate'), expB: v('n_expB'), expC: v('n_expC'),
     batterySent: segVal('n_sentSeg') };
+  const walkIn = isWalkIn(d.source);
+  if (walkIn) { d.batterySent = 'Yes'; d.expB = ''; d.expC = ''; }
   if (!d.company || !d.person || !d.phone) return toast('⚠️ Please fill all required fields');
   if (!/^\d{10}$/.test(d.phone)) return toast('⚠️ Phone must be 10 digits');
   if (d.purchaseDate && d.purchaseDate > todayStr()) return toast('⚠️ Purchase date cannot be in the future');
@@ -1016,6 +1033,7 @@ async function ticketCreate() {
   const r = await run(d, $('n_submit'));
   if (!r) return;
   afterChange();
+  if (walkIn) { newReset(); toast('✅ ' + r.id + ' created — now enter the items'); return walkInReceive(r.id); }
   $('newForm').style.display = 'none'; $('newSuccess').style.display = 'block';
   $('newId').textContent = r.id; $('newOpenBtn').dataset.id = r.id;
   $('newCust').innerHTML = r.customerId ? 'Customer ' + idChip(r.customerId) + (r.newCustomer ? ' <span class="tag">new customer</span>' : ' <span class="tag">existing customer</span>') : '';
@@ -2668,6 +2686,9 @@ function renderTicket() {
       (opk && inRepair ? '<div class="note">🚚 Another lot is on the way — ' + esc(opk['Pickup ID']) + (opk['Exp Battery Qty'] || opk['Exp Charger Qty'] ? ' (' + esc(itemsText(+opk['Exp Battery Qty'] || 0, +opk['Exp Charger Qty'] || 0)) + ')' : '') + '</div>' : '') +
       '<div class="btn-wrap">' + b.join('') + '</div>' + callFormHtml(t) + '</div>';
   }
+  if (!can('service') && can('repair') && open && early && isWalkIn(t['Source']))
+    h += '<div class="dsec actions"><div class="note">🚶 Walk-in — items not received yet.</div>' +
+      '<div class="btn-wrap"><button class="btn btn-teal" onclick="receiveOpen()">📥 Mark Received</button></div></div>';
 
   h += tabsHtml([['overview', 'Overview'], ['calls', 'Calls', calls.length], ['pickups', 'Pickups', pks.length], ['jobs', 'Repair Jobs', rcs.length],
     ['batteries', '🔋 Batteries', bats.length], ['chargers', '⚡ Chargers', chgs.length], ['dispatches', 'Dispatches', dsp.length],
