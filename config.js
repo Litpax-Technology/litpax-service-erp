@@ -3,7 +3,7 @@
    ============================================================ */
 const CONFIG = {
   // GAS Web App URL (Deploy → Web app → paste the URL here)
-  API_URL: 'https://script.google.com/macros/s/AKfycbxRgNO5P9MasJwRh4xMVkySjPwqOIpkmxRXuPElHuzZ4NlSXx9v6j2VsaIc2Kpuetwl3g/exec',
+  API_URL: 'https://script.google.com/macros/s/AKfycbzkqpke-jJTdO40CPUhVyavuS1m3qhuT-VGljnIvi6rWDWqb4JyIhJi6y5CFiwq_-KAwQ/exec',
 
   JSONP_TIMEOUT_MS: 25000,
   POST_TIMEOUT_MS: 90000,      // builty upload / Mark Received
@@ -14,7 +14,7 @@ const CONFIG = {
   ROLES: {
     attendant: { label: 'Call Attendant', icon: '📞', nav: ['newTicket', 'tracker', 'delays'] },
     service:   { label: 'Service Team',   icon: '🎧', nav: ['tickets', 'tracker', 'delays', 'newTicket'] },
-    repair:    { label: 'Repair Team',    icon: '🔧', nav: ['board', 'dispatch', 'delays', 'tickets'] },
+    repair:    { label: 'Repair Team',    icon: '🔧', nav: ['board', 'dispatch', 'delays', 'tickets', 'newTicket'] },
     admin:     { label: 'Admin',          icon: '👑', nav: ['tickets', 'tracker', 'delays', 'newTicket', 'board', 'dispatch', 'masters'] }
   },
 
@@ -22,7 +22,7 @@ const CONFIG = {
   PERMS: {
     attendant: ['create'],
     service:   ['create', 'service'],
-    repair:    ['repair'],
+    repair:    ['create', 'repair'],
     admin:     ['create', 'service', 'repair', 'admin']
   },
 
