@@ -1943,8 +1943,9 @@ function dispSlip(sel, d, r, tk) {
   }
   const html =
     '<div class="slip" id="slip">' +
-      slipHead('Dispatch Slip', d.dispatchDate) +
-      '<div class="slip-sec">Ticket: <b>' + esc((r.tickets || []).join(', ')) + '</b> · ' + esc(sel[0] ? sel[0].customer : '') + '</div>' +
+      slipHead('Delivery Challan', niceDate(d.dispatchDate)) +
+      '<div class="slip-sec">' + ((r.dispatchIds || [])[0] ? 'Challan No: <b>' + esc(r.dispatchIds[0]) + '</b> · ' : '') +
+        'Ticket: <b>' + esc((r.tickets || []).join(', ')) + '</b> · ' + esc(sel[0] ? sel[0].customer : '') + '</div>' +
       kv([['Dispatched By', d.dispatchedBy], ['Transport', d.transport], ['LR / Docket', d.lr], ['Tracking', d.trackInfo], ['Address', d.address], ['Charges', rupee(d.charges)], ['Problem Found', d.actualProblem]]) +
       '<table class="slip-table"><tr><th>#</th><th>Item ID</th><th>Item</th><th>Type</th><th>Model</th><th>Serial No</th><th>Fault</th></tr>' +
       sel.map((it, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(it.itemId) + '</td><td>' + esc(it.itemType) + '</td><td>' + esc(it.category || '—') + '</td><td>' + esc(it.model || '—') +
@@ -1953,7 +1954,23 @@ function dispSlip(sel, d, r, tk) {
 '<div class="slip-sign"><div>Dispatched by (Litpax)</div><div>Received by (Customer / Transporter)</div></div>' +
     '</div><button class="btn btn-primary btn-block" onclick="slipPrint()">🖨️ Print Slip</button>' +
     (wa ? '<div class="wa-after">' + wa + '</div>' : '');
-  modalOpen('✅ ' + r.dispatched + ' item(s) dispatched', html);
+  modalOpen(r.reprint ? '🧾 Delivery Challan — ' + ((r.dispatchIds || [])[0] || '') : '✅ ' + r.dispatched + ' item(s) dispatched', html);
+}
+
+// Dispatch record page → the same challan again (from the saved dispatch + its items)
+function dispChallan() {
+  const d = (CUR.dispatches || []).find(x => x['Dispatch ID'] === REC.id); if (!d) return;
+  const t = CUR.ticket || {};
+  let L = (CUR.items || []).filter(i => i['Dispatch ID'] === d['Dispatch ID']);
+  if (!L.length) L = String(d['Item IDs'] || '').split(/\s*,\s*/).filter(Boolean)
+    .map(id => (CUR.items || []).find(i => i['Item ID'] === id) || { 'Item ID': id });   // very old dispatch: match by Item IDs
+  const sel = L.map(i => ({ itemId: i['Item ID'], itemType: i['Item Type'] || '', category: i['Category'] || '', model: i['Model'] || '',
+    serial: i['Serial No'] || '', fault: i['Fault Code'] || '', customer: t['Company Name'] || '' }));
+  dispSlip(sel,
+    { dispatchDate: String(d['Dispatch Date'] || '').substring(0, 10), dispatchedBy: d['Dispatched By'], transport: d['Transport'], lr: d['LR No'],
+      trackInfo: d['Tracking Detail'], address: d['Address'], charges: d['Charges'], actualProblem: d['Problem Found'] },
+    { tickets: [d['Ticket ID']], dispatchIds: [d['Dispatch ID']], dispatched: sel.length, reprint: true },
+    t['Ticket ID'] ? t : null);
 }
 
 function slipPrint() {
@@ -2916,7 +2933,8 @@ function renderDispatch() {
   const rIds = String(d['Receipt IDs'] || '').split(/\s*,\s*/).filter(Boolean);
   let h = recHead('dispatch', d['Dispatch ID'], '<span class="pill pill-green">' + esc(itemsText(+d['Batteries'] || 0, +d['Chargers'] || 0)) + '</span>',
     [['Ticket', tkLk()], ['Customer', custLk()], ['Repair Job', rIds.length ? rIds.map(x => lk('receipt', x, REC.tid)).join(' ') : tv('')], ['Date', tv(niceDate(d['Dispatch Date']))]]);
-  if (d['Dispatch ID'] && (can('repair') || can('admin'))) h += '<div class="rp-actions"><button class="btn btn-violet btn-sm" onclick="dispEditOpen()">✏️ Edit transport</button></div>';
+  h += '<div class="rp-actions"><button class="btn btn-primary btn-sm" onclick="dispChallan()">🧾 Challan</button>' +
+    (d['Dispatch ID'] && (can('repair') || can('admin')) ? '<button class="btn btn-violet btn-sm" onclick="dispEditOpen()">✏️ Edit transport</button>' : '') + '</div>';
   h += tabsHtml([['details', 'Details'], ['items', 'Items', L.length], ['history', 'History', recHistory(d['Dispatch ID']).length]]);
   let body = '';
   if (DR_TAB === 'details') body += sec('📦 Dispatch', kvh([['Dispatched by', tv(d['Dispatched By'])], ['Transport', tv(d['Transport'])], ['LR No', tv(d['LR No'])], ['Tracking', tv(d['Tracking Detail'])], ['Charges', tv(rupee(d['Charges']))],
