@@ -342,12 +342,14 @@ const RP_DEF = {
   },
   parts: {
     label: 'Parts used', open: r => ['item', r['Item ID'], r['Ticket ID']],
-    dates: ['Date'], filters: ['Part', 'Model', 'Root Cause', 'Repair Result', 'Added By', 'Dealer'],
-    cols: [['Part Use ID'], ['Date', 'date'], ['Part'], ['Qty', 'num'], ['Rate', 'money'], ['Amount', 'money'], ['Item ID'], ['Ticket ID'], ['Customer'], ['Dealer'], ['Model'], ['Root Cause'], ['Repair Result'], ['Added By']],
+    dates: ['Date'], filters: ['Part', 'Model', 'Root Cause', 'Repair Result', 'Old Part Action', 'Claim Status', 'Added By', 'Dealer'],
+    cols: [['Part Use ID'], ['Date', 'date'], ['Part'], ['Qty', 'num'], ['Rate', 'money'], ['Amount', 'money'], ['Item ID'], ['Ticket ID'], ['Customer'], ['Dealer'], ['Model'], ['Root Cause'], ['Repair Result'],
+           ['New Serial'], ['Old Serial'], ['Old Part Fault'], ['Old Part Action'], ['Claim Status'], ['Added By']],
     rows: () => { const M = rpMaps(); return (RP.data.parts || []).map(p => { const t = tkOf(M, p['Ticket ID']), i = M.IM[p['Item ID']] || {};
       return { 'Part Use ID': p['Part Use ID'], 'Date': d10(p['Added At']), 'Part': p['Part'], 'Qty': rpNum(p['Qty']), 'Rate': rpNum(p['Rate']), 'Amount': rpNum(p['Amount']),
         'Item ID': p['Item ID'], 'Ticket ID': p['Ticket ID'], 'Customer': t['Company Name'], 'Dealer': dealerOf(t), 'Model': i['Model'], 'Root Cause': i['Root Cause'],
-        'Repair Result': i['Repair Result'], 'Added By': p['Added By'] }; }); },
+        'Repair Result': i['Repair Result'], 'New Serial': String(p['New Serial'] || '').replace(/^'/, ''), 'Old Serial': String(p['Old Serial'] || '').replace(/^'/, ''),
+        'Old Part Fault': p['Old Part Fault'] || '', 'Old Part Action': p['Old Part Action'] || '', 'Claim Status': p['Claim Status'] || '', 'Added By': p['Added By'] }; }); },
     stats: R => [['Lines', R.length], ['Different parts', rpUniq(R, 'Part')], ['Qty used', rpSum(R, 'Qty')], ['Amount', inr(rpSum(R, 'Amount'))]]
   },
   feedback: {
@@ -700,7 +702,7 @@ function segVal(id) { const b = document.querySelector('#' + id + ' button.on');
 /* ---------- MASTERS (dropdown lists: sheet-driven + admin UI) ---------- */
 let MASTERS = null;
 const EMPTY_MASTERS = { attendedBy: [], dispatchedBy: [], batteryType: [], chargerType: [], dealer: [], faultCode: [], complaint: [],
-  customerType: [], source: [], checks: [], callFix: [], condition: [], accessory: [] };
+  customerType: [], source: [], checks: [], callFix: [], condition: [], accessory: [], rootCause: [], sparePart: [], oldPartFault: [], oldPartAction: [] };
 const M = () => MASTERS || EMPTY_MASTERS;
 
 async function ensureMasters(force) {
@@ -1990,15 +1992,16 @@ const MST_LISTS = [
 ['chargerType',  'Charger Type',  'Types offered when receiving chargers',   '⚡'],
   ['dealer',       'Dealer',        'Dealers in the New Ticket form',          '🏪'],
   ['complaint',    'Complaint',     'What the customer reports (New Ticket)',  '⚠️'],
-  ['faultCode',    'Fault Code',    'Fault found by the repair team',          '🔎'],
   ['customerType', 'Customer Type', 'Who the customer is (New Ticket)',        '👤'],
   ['source',       'Source',        'How the customer reached us (New Ticket)', '📣'],
   ['checks',       'Troubleshooting', 'Checklist in the call log',             '🧰'],
   ['callFix',      'Call Fix',      'What solved it on call',                  '✅'],
   ['condition',    'Condition',     'Item condition when received',            '📦'],
   ['accessory',    'Accessory',     'Things received along with the items',    '🔌'],
-  ['rootCause',    'Root Cause',    'What was faulty — Repair Report',         '🧩'],
-  ['sparePart',    'Spare Part',    'Parts in the Repair Report — add the rate like "BMS 13S 30A | 650"', '🔩']
+  ['rootCause',    'Fault / Root Cause', 'ONE common list for Fault Code + Root Cause — an option with "BMS" in it opens the BMS change box', '🧩'],
+  ['sparePart',    'Spare Part',    'Parts in the Repair Report — add the rate like "BMS 13S 30A | 650"', '🔩'],
+  ['oldPartFault', 'Old Part Fault', 'What was wrong with the removed BMS', '🩺'],
+  ['oldPartAction','Old Part Action', 'Where the removed BMS goes — keep "Vendor claim" spelled like this', '📤']
 ];
 
 function openMasters() {
@@ -2915,7 +2918,8 @@ function renderItem() {
   if (DR_TAB === 'report') body += it['Repair Result'] ? sec('🧾 Repair Report', kvh([['Result', esc(it['Repair Result'])], ['Root cause', tv(it['Root Cause'])], ['Details', tv(it['Repair Notes'])],
       ['Parts cost', tv(rupee(it['Parts Cost']))], ['Labour', tv(rupee(it['Labour']))], ['Repair cost', '<b>' + tv(rupee(it['Repair Cost'])) + '</b>'], ['By', tv((it['Report By'] || '') + ' · ' + (it['Report At'] || ''))]]) +
       (myParts.length ? '<table class="as-table"><tr><th>ID</th><th>Part</th><th>Qty</th><th>Rate</th><th>Amount</th></tr>' + myParts.map(p => '<tr><td>' + idChip(p['Part Use ID']) + '</td><td>' + esc(p['Part']) + '</td><td>' + esc(p['Qty']) +
-        '</td><td>' + esc(rupee(p['Rate'])) + '</td><td>' + esc(rupee(p['Amount'])) + '</td></tr>').join('') + '</table>' : '<div class="muted-sm">No parts used</div>'))
+        '</td><td>' + esc(rupee(p['Rate'])) + '</td><td>' + esc(rupee(p['Amount'])) + '</td></tr>').join('') + '</table>' : '<div class="muted-sm">No parts used</div>') +
+      bmsChangeHtml(myParts))
     : '<div class="empty sm">No repair report yet' + (can('repair') && !isChg(it['Item Type']) ? ' — fill it before ' + esc(STAGES[STAGES.length - 1]) : '') + '</div>';
   if (DR_TAB === 'stages') body += log.length ? '<div class="timeline">' + log.map(l =>
       '<div class="tl-item"><div class="tl-head"><b>' + idChip(l['Log ID'], !l['Log ID']) + ' ' + esc(l['Event']) + '</b><span>' + esc(l['Time']) + ' · ' + esc(l['By']) + '</span></div>' +
@@ -3014,7 +3018,9 @@ const REC_LISTS = {
     cols: [['Battery', r => esc([r['Category'], r['Model']].filter(Boolean).join(' · '))], ['Serial', r => esc(r['Serial No'])], ['From', r => esc(r['Item ID'] || 'Opening stock')],
            ['Added', r => esc(niceDate(r['Added At']))], ['Status', r => pill(r['Status']) + (r['Issued RPL'] ? ' ' + esc(r['Issued RPL']) : '')]] },
   parts: { label: '🔩 Parts used', type: 'item', id: 'Part Use ID', open: 'Item ID',
-    cols: [['Part', r => esc(r['Part'])], ['Qty', r => esc(r['Qty'])], ['Amount', r => esc(rupee(r['Amount']))], ['Item', r => esc(r['Item ID'])], ['Customer', r => esc(r['Customer'])]] },
+    cols: [['Part', r => esc(r['Part'])], ['Qty', r => esc(r['Qty'])], ['Amount', r => esc(rupee(r['Amount']))],
+           ['BMS new ← old', r => r['New Serial'] ? esc(String(r['New Serial']).replace(/^'/, '') + ' ← ' + String(r['Old Serial'] || '').replace(/^'/, '')) : ''],
+           ['Claim', r => r['Claim Status'] ? pill(r['Claim Status']) : ''], ['Item', r => esc(r['Item ID'])], ['Customer', r => esc(r['Customer'])]] },
   dispatches: { label: '📦 Dispatches', type: 'dispatch', id: 'Dispatch ID',
     cols: [['Ticket', r => esc(r['Ticket ID'])], ['Customer', r => esc(r['Customer'])], ['Date', r => esc(niceDate(r['Dispatch Date']))],
            ['Items', r => esc(itemsText(+r['Batteries'] || 0, +r['Chargers'] || 0))], ['Transport', r => esc(r['Transport'])]] }
@@ -3803,6 +3809,7 @@ async function reportOpen(itemId, ticketId) {
   if (!it) return toast('❌ Item not found');
   const parts = (data.parts || []).filter(p => p['Item ID'] === itemId);
   RPT = { itemId, ticketId, item: it };
+  const bmsOld = parts.find(p => p['New Serial']) || null;   // v24 — BMS change saved earlier
   const res = it['Repair Result'] || '', causes = String(it['Root Cause'] || '').split(/\s*,\s*/).filter(Boolean);
   const rc = (M().rootCause || []).concat(causes.filter(c => (M().rootCause || []).indexOf(c) === -1));
   modalOpen('🧾 Repair Report — ' + itemId,
@@ -3812,7 +3819,8 @@ async function reportOpen(itemId, ticketId) {
       '<button type="button" data-v="' + esc(v) + '" class="' + (res === v ? 'on' : '') + '" onclick="rptResult(this)">' + ico + ' ' + esc(v) + '</button>').join('') + '</div></div>' +
     '<div id="rp_replNote" class="note" hidden></div>' +
     '<div class="fg full"><label>Root cause — what was faulty <b id="rp_rcReq">*</b></label><div class="chk-list" id="rp_rc">' +
-      rc.map(c => '<label class="set-chk"><input type="checkbox" value="' + esc(c) + '"' + (causes.indexOf(c) !== -1 ? ' checked' : '') + '> ' + esc(c) + '</label>').join('') + '</div></div>' +
+      rc.map(c => '<label class="set-chk"><input type="checkbox" value="' + esc(c) + '"' + (causes.indexOf(c) !== -1 ? ' checked' : '') + ' onchange="rptBms()"> ' + esc(c) + '</label>').join('') + '</div></div>' +
+    rptBmsHtml(bmsOld) +
     '<div class="fg full"><label>Details <span class="opt" id="rp_notesHint">(what you found / did)</span></label><textarea id="rp_notes" maxlength="500" placeholder="e.g. 2 cells dead in group 4, BMS MOSFET burnt">' + esc(it['Repair Notes'] || '') + '</textarea></div>' +
     '<div class="fg full" id="rp_partsBox"><label>Parts used</label>' +
       '<div class="rpt-parts"><div class="rpt-ph"><span>Part</span><span>Qty</span><span>Rate ₹</span><span>Amount</span><span></span></div><div id="rp_parts"></div></div>' +
@@ -3821,8 +3829,8 @@ async function reportOpen(itemId, ticketId) {
     '<div class="form-grid"><div class="fg"><label>Labour (₹)</label><input id="rp_labour" type="number" min="0" step="1" value="' + esc(it['Labour'] || '') + '" oninput="rptTotal()"></div>' +
       '<div class="fg"><label>Repair cost</label><div class="rpt-total" id="rp_total">₹0</div></div></div>' +
     '<button class="btn btn-primary btn-block" onclick="rptSave(this)">Save report ✓</button>');
-  (parts.length ? parts : []).forEach(p => rptAddPart(p['Part'], p['Qty'], p['Rate']));
-  rptResult(null); rptTotal();
+  parts.filter(p => !p['New Serial']).forEach(p => rptAddPart(p['Part'], p['Qty'], p['Rate']));
+  rptResult(null); rptBms(); rptTotal();
 }
 function rptResult(btn) {
   if (btn) document.querySelectorAll('#rp_res button').forEach(b => b.classList.toggle('on', b === btn));
@@ -3838,6 +3846,7 @@ function rptResult(btn) {
       : '🔁 A <b>replacement request</b> will be created. The new battery is sent from the Dispatch screen; this battery then goes to stock / production / scrap.' +
         (w === 'Out of Warranty' ? '<br><b>Out of warranty</b> — admin must approve first.' : '');
   } else n.hidden = true;
+  if ($('rp_bmsBox')) rptBms();   // v24
 }
 function rptAddPart(name, qty, rate) {
   const d = document.createElement('div');
@@ -3856,6 +3865,49 @@ function rptPart(inp) {   // rate from the Masters list ("Part | rate")
   if (m && m.rate !== '' && !r.value) r.value = m.rate;
   rptTotal();
 }
+
+// ---------- v24 — BMS change box (only when a Root Cause with "BMS" is ticked) ----------
+const isBmsCause = c => /bms/i.test(String(c || ''));
+function rptBmsHtml(b) {
+  b = b || {};
+  const bmsParts = (M().sparePart || []).map(partOf).filter(p => /bms/i.test(p.name));
+  const sel = (id, list, v) => '<select id="' + id + '">' + optList(list || [], v || '', '-- Select --') + '</select>';
+  const clean = v => esc(String(v || '').replace(/^'/, ''));
+  return '<div class="fg full" id="rp_bmsBox" hidden><label>🔋 BMS change</label><div class="note">' +
+    '<div class="rpt-res" id="rp_bmsYN">' + [['yes', 'Nayi BMS lagayi'], ['no', 'BMS nahi badli']].map(([v, t]) =>
+      '<button type="button" data-v="' + v + '" class="' + ((b['New Serial'] ? 'yes' : '') === v ? 'on' : '') + '" onclick="rptBmsYN(this)">' + t + '</button>').join('') + '</div>' +
+    '<div id="rp_bmsForm" class="form-grid" hidden>' +
+      '<div class="fg"><label>Nayi BMS (model) <b>*</b></label><input id="rp_bmsPart" list="dl_bms" maxlength="100" value="' + esc(b['Part'] || '') + '" onchange="rptBmsPart()"></div>' +
+      '<div class="fg"><label>Rate ₹</label><input id="rp_bmsRate" type="number" min="0" step="1" value="' + esc(b['Rate'] === undefined ? '' : b['Rate']) + '" oninput="rptTotal()"></div>' +
+      '<div class="fg"><label>Nayi BMS serial <b>*</b></label><input id="rp_bmsNew" maxlength="60" value="' + clean(b['New Serial']) + '"></div>' +
+      '<div class="fg"><label>Purani BMS serial <b>*</b></label><input id="rp_bmsOld" maxlength="60" value="' + clean(b['Old Serial']) + '"></div>' +
+      '<div class="fg"><label>Purani BMS me kya kharabi</label>' + sel('rp_bmsFault', M().oldPartFault, b['Old Part Fault']) + '</div>' +
+      '<div class="fg"><label>Purani BMS ka kya hoga <b>*</b></label>' + sel('rp_bmsAct', M().oldPartAction, b['Old Part Action']) + '</div>' +
+    '</div><datalist id="dl_bms">' + bmsParts.map(p => '<option value="' + esc(p.name) + '">').join('') + '</datalist></div></div>';
+}
+function rptBmsOn() {
+  const res = document.querySelector('#rp_res button.on'), v = res ? res.dataset.v : '';
+  return v !== 'No fault found' && Array.from(document.querySelectorAll('#rp_rc input:checked')).some(i => isBmsCause(i.value));
+}
+function rptBms() {
+  const box = $('rp_bmsBox'); if (!box) return;
+  box.hidden = !rptBmsOn();
+  const yn = document.querySelector('#rp_bmsYN button.on');
+  $('rp_bmsForm').hidden = box.hidden || !yn || yn.dataset.v !== 'yes';
+  rptTotal();
+}
+function rptBmsYN(btn) { document.querySelectorAll('#rp_bmsYN button').forEach(b => b.classList.toggle('on', b === btn)); rptBms(); }
+function rptBmsPart() {
+  const inp = $('rp_bmsPart'), m = (M().sparePart || []).map(partOf).find(p => p.name.toLowerCase() === inp.value.trim().toLowerCase());
+  if (m && m.rate !== '' && !$('rp_bmsRate').value) $('rp_bmsRate').value = m.rate;
+  rptTotal();
+}
+function rptBmsLine() {   // the BMS line to save, or null
+  if (!$('rp_bmsForm') || $('rp_bmsForm').hidden) return null;
+  return { part: $('rp_bmsPart').value.trim(), qty: 1, rate: $('rp_bmsRate').value, bms: true, newSerial: $('rp_bmsNew').value.trim(),
+    oldSerial: $('rp_bmsOld').value.trim(), oldFault: $('rp_bmsFault').value, oldAction: $('rp_bmsAct').value };
+}
+
 function rptRows() {
   return Array.from(document.querySelectorAll('#rp_parts .rpt-row')).map(r => ({
     part: r.querySelector('.rp-part').value.trim(), qty: r.querySelector('.rp-qty').value, rate: r.querySelector('.rp-rate').value, el: r }));
@@ -3863,6 +3915,7 @@ function rptRows() {
 function rptTotal() {
   let t = 0;
   rptRows().forEach(p => { const a = (Number(p.qty) || 0) * (Number(p.rate) || 0); t += a; p.el.querySelector('.rp-amt').textContent = rupee(Math.round(a)) || '₹0'; });
+  const bl = rptBmsLine(); if (bl) t += Number(bl.rate) || 0;   // v24
   t += Number($('rp_labour').value) || 0;
   $('rp_total').textContent = rupee(Math.round(t)) || '₹0';
 }
@@ -3876,13 +3929,58 @@ async function rptSave(btn) {
   if ((result === 'Replace' || result === 'Not repairable') && !notes) return toast('⚠️ Write the reason in Details');
   const parts = result === 'No fault found' ? [] : rptRows().filter(p => p.part).map(p => ({ part: p.part, qty: p.qty, rate: p.rate }));
   if (parts.some(p => !(Number(p.qty) > 0))) return toast('⚠️ Enter the quantity of every part');
+  // v24 — BMS change box
+  if (rptBmsOn()) {
+    const yn = document.querySelector('#rp_bmsYN button.on');
+    if (!yn) return toast('⚠️ BMS change: batao nayi BMS lagayi ya nahi');
+    const bl = rptBmsLine();
+    if (bl) {
+      if (!/bms/i.test(bl.part)) return toast('⚠️ Nayi BMS ka model chuno');
+      if (!bl.newSerial || !bl.oldSerial) return toast('⚠️ Nayi aur purani BMS dono ka serial likho');
+      if (!bl.oldAction) return toast('⚠️ Purani BMS ka kya hoga, chuno');
+      if (parts.some(p => /bms/i.test(p.part))) return toast('⚠️ BMS sirf "BMS change" box me — Parts list se BMS ki line hatao');
+      parts.push(bl);
+    }
+  }
   const r = await run({ action: 'saveRepairReport', itemId: RPT.itemId, result, rootCause: rootCause.join(','), notes, labour: $('rp_labour').value, parts: JSON.stringify(parts) }, btn);
   if (!r) return;
   modalClose();
   toast('✅ Report saved' + (r.repairCost !== '' && r.repairCost != null ? ' · repair cost ' + rupee(r.repairCost) : '') + (r.replacementId ? ' · replacement ' + r.replacementId + ' created' : ''));
+  if (r.warnings && r.warnings.length) setTimeout(() => toast('⚠️ ' + r.warnings.join(' · ')), 2500);   // v24 — repeat BMS
   afterChange(); cacheDel('board_items');
   const bi = (typeof boardItems !== 'undefined' ? boardItems : []).find(x => x.itemId === RPT.itemId);
   if (bi) { bi.result = result; bi.cost = r.repairCost; bi.replacementId = bi.replacementId || r.replacementId || ''; if (CURRENT === 'board') boardRender(); }
+  if ($('drawer').classList.contains('open')) drawerReload();
+}
+
+// ---------- v24 — BMS change on the item page + vendor claim ----------
+const CLAIM_STATUS = ['Pending', 'Sent to vendor', 'Approved', 'Rejected'];
+function bmsChangeHtml(parts) {
+  const clean = v => esc(String(v || '').replace(/^'/, ''));
+  return (parts || []).filter(p => p['New Serial']).map(p => {
+    const claim = /vendor claim/i.test(p['Old Part Action'] || ''), st = p['Claim Status'] || (claim ? 'Pending' : '');
+    const rows = [['Nayi BMS', esc(p['Part']) + ' · SN <b>' + clean(p['New Serial']) + '</b>'],
+      ['Purani BMS', 'SN <b>' + clean(p['Old Serial']) + '</b>' + (p['Old Part Fault'] ? ' · ' + esc(p['Old Part Fault']) : '')],
+      ['Purani ka kya hua', tv(p['Old Part Action'])]];
+    if (claim) rows.push(['Vendor claim', pill(st) + (p['Claim At'] ? ' <span class="muted-sm">' + esc(p['Claim At'] + ' · ' + (p['Claim By'] || '')) + '</span>' : '') +
+      (p['Claim Remarks'] ? '<div class="muted-sm">' + esc(p['Claim Remarks']) + '</div>' : '')]);
+    const btn = claim && st !== 'Approved' && st !== 'Rejected' && can('repair')
+      ? '<button class="btn btn-ghost btn-sm" data-id="' + esc(p['Part Use ID']) + '" onclick="claimOpen(this.dataset.id)">📤 Update vendor claim</button>' : '';
+    return sec('🔋 BMS change', kvh(rows) + btn);
+  }).join('');
+}
+function claimOpen(id) {
+  modalOpen('📤 Vendor claim — ' + id,
+    '<div class="fg full"><label>Status <b>*</b></label><select id="cl_st">' + optList(CLAIM_STATUS, '', '-- Select --') + '</select></div>' +
+    '<div class="fg full"><label>Remarks</label><input id="cl_rem" maxlength="300" placeholder="e.g. courier no, vendor reply"></div>' +
+    '<button class="btn btn-primary btn-block" data-id="' + esc(id) + '" onclick="claimSave(this)">Save ✓</button>');
+}
+async function claimSave(btn) {
+  const st = $('cl_st').value;
+  if (!st) return toast('⚠️ Select the status');
+  const r = await run({ action: 'updatePartClaim', partUseId: btn.dataset.id, status: st, remarks: $('cl_rem').value.trim() }, btn);
+  if (!r) return;
+  modalClose(); toast('✅ Claim updated'); afterChange();
   if ($('drawer').classList.contains('open')) drawerReload();
 }
 
