@@ -3,7 +3,7 @@
    ============================================================ */
 const CONFIG = {
   // GAS Web App URL (Deploy → Web app → paste the URL here)
-  API_URL: 'https://script.google.com/macros/s/AKfycbxjGNeRa4LbemIk3hlIA1_jYWowFh3BsYUE_kpjp0JsG9cFB8VvIG8YSbOTCBJXUxYeSA/exec',
+  API_URL: 'https://script.google.com/macros/s/AKfycbz2WlGmfSK77zDvrIJl2N_dBt72WH2w-W7Od7eVV_gSTZj8LLmMLKNF31O2m175yjd2xg/exec',
 
   JSONP_TIMEOUT_MS: 25000,
   POST_TIMEOUT_MS: 90000,      // builty upload / Mark Received
