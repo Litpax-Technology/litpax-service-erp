@@ -1413,7 +1413,8 @@ function pickupOpen() {
       fg('🔋 Batteries coming', 'p_expB', 'number', t['Exp Battery Qty'], ' min="0" max="50" placeholder="0"') +
       fg('⚡ Chargers coming', 'p_expC', 'number', t['Exp Charger Qty'], ' min="0" max="50" placeholder="0"') +
       fg('No. of Boxes', 'p_boxes', 'number', t['No. of Boxes'], ' min="0" max="999"') +
-      fg('Pickup Date <b>*</b>', 'p_date', 'date', t['Pickup Date'] || todayStr()) +
+      fg('Pickup Date <b>*</b>', 'p_date', 'date', t['Pickup Date'] || todayStr(),
+         ' min="' + String(t0['Created At'] || '').substring(0, 10) + '"') +
       fg('Place', 'p_place', 'text', t['Pickup Place'], ' maxlength="150"') +
       fg('Transport Name', 'p_transport', 'text', t['Transport Name'], ' maxlength="100"') +
       fg('LR No', 'p_lr', 'text', t['LR No'], ' maxlength="60"') +
@@ -1438,6 +1439,8 @@ async function pickupSave(btn) {
     transport: $('p_transport').value.trim(), lr: $('p_lr').value.trim(), trackInfo: $('p_track').value.trim()
   };
   if (!d.pickupBy) return toast('⚠️ Select Company or Customer');
+  const _tc = String(CUR.ticket['Created At'] || '').substring(0, 10);
+  if (_tc && d.pickupDate && d.pickupDate < _tc) return toast('⚠️ Pickup date cannot be before the ticket date (' + _tc + ')');
   if (!d.pickupDate) return toast('⚠️ Enter pickup date');
   const file = $('p_file').files[0];
   if (file) {
@@ -1488,7 +1491,8 @@ async function receiveOpen(pickupId) {
   RECV = { pid: pk ? pk['Pickup ID'] : '', eb, ec, from, start };
   modalOpen('📥 Mark Received' + (pk ? ' — ' + pk['Pickup ID'] : ''),
     '<div class="form-grid">' +
-      fg('Received Date <b>*</b>', 'r_date', 'date', todayStr()) +
+      fg('Received Date <b>*</b>', 'r_date', 'date', todayStr(),
+         ' min="' + String(t['Created At'] || '').substring(0, 10) + '" max="' + todayStr() + '"') +
       '<div class="fg"><label>Expected' + (from ? ' (from ' + esc(from) + ')' : '') + '</label><div class="r-exp">' + ((eb || ec) ? esc(itemsText(eb, ec)) : 'Not given') + '</div></div>' +
       fg('Battery Qty', 'r_bq', 'number', eb, ' min="0" max="50" oninput="recvUnits()"') +
       fg('Charger Qty', 'r_cq', 'number', ec, ' min="0" max="50" oninput="recvUnits()"') +
@@ -1590,6 +1594,9 @@ async function recvSave(btn) {
   }
   if (!items.length) return toast('⚠️ Enter battery or charger quantity');
   if (!$('r_date').value) return toast('⚠️ Enter received date');
+  const _created = String(CUR.ticket['Created At'] || '').substring(0, 10);
+  if (_created && $('r_date').value < _created) return toast('⚠️ Received date cannot be before the ticket date (' + _created + ')');
+  if ($('r_date').value > todayStr()) return toast('⚠️ Received date cannot be in the future');
   let arr = {};
   if ($('r_arrSeg')) {
     const a = segVal('r_arrSeg');
