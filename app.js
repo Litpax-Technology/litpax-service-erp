@@ -1575,7 +1575,10 @@ async function recvSave(btn) {
   for (const [k, type] of [['B', 'Battery'], ['C', 'Charger']]) {
     const rows = document.querySelectorAll('.u-row[data-u="' + k + '"]');
     for (let i = 0; i < rows.length; i++) {
-      const c = rows[i].querySelector('.u-type').value, m = rows[i].querySelector('.u-model').value.trim();
+      const c = rows[i].querySelector('.u-type').value;
+      let m = rows[i].querySelector('.u-model').value.trim();
+      // Other company battery: model box khaali ho to brand wala text hi model maano
+      if (k === 'B' && rows[i].dataset.src === 'Other' && !m) m = ((rows[i].querySelector('.u-brand') || {}).value || '').trim();
       const sn = rows[i].querySelector('.u-serial').value.trim(), w = rows[i].querySelector('.u-war').value;
       const cond = rows[i].querySelector('.u-cond').value, volt = rows[i].querySelector('.u-volt').value.trim();
       const mfg = rows[i].querySelector('.u-mfg').value, batch = rows[i].querySelector('.u-batch').value.trim();
@@ -2483,7 +2486,7 @@ function unitModel(inp) {
   const row = inp.closest('.u-card'), brand = row.querySelector('.u-brand'), v = inp.value.trim();
   inp.classList.remove('bad');
   if (v === OTHER_MODEL) {
-    row.dataset.src = 'Other'; inp.value = ''; inp.placeholder = 'Other company model *';
+    row.dataset.src = 'Other'; inp.value = ''; inp.placeholder = 'Model, e.g. 48V-45AH';
     brand.hidden = false; brand.focus();
     return;
   }
